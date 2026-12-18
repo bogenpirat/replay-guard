@@ -116,3 +116,21 @@ pub fn warn_dialog(title: &str, text: &str) {
         );
     }
 }
+
+/// Opts into per-monitor DPI awareness so the tray icon is drawn at its real pixel size
+/// instead of being scaled up blurrily. Call before creating any window.
+pub fn enable_dpi_awareness() {
+    use windows_sys::Win32::UI::HiDpi::{
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
+    };
+    // SAFETY: no preconditions; fails harmlessly if awareness was already set.
+    unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+}
+
+/// Pixel size of a small icon (the tray icon size) at the current DPI.
+pub fn small_icon_size() -> u32 {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSMICON};
+    // SAFETY: GetSystemMetrics has no preconditions.
+    let size = unsafe { GetSystemMetrics(SM_CXSMICON) };
+    u32::try_from(size).unwrap_or(16).clamp(16, 64)
+}

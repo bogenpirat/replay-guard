@@ -2,7 +2,7 @@
 //! `api_probe <connect|session|start|stop|worker-start> [client id]`.
 //! `worker-start` goes through the same worker thread the tray app uses.
 
-use replay_guard::replay_starter::ReplayStarter;
+use replay_guard::replay_starter::{ApiCall, ReplayStarter};
 use replay_guard::shadowplay::{DEFAULT_CLIENT_ID, ShadowPlayApi};
 
 fn main() {
@@ -10,10 +10,10 @@ fn main() {
     let action = args.next().unwrap_or_else(|| "connect".into());
     if action == "worker-start" {
         let mut starter = ReplayStarter::spawn();
-        starter.request_start();
+        starter.request(ApiCall::Start);
         let result = loop {
-            if let Some(result) = starter.poll_result() {
-                break result;
+            if let Some(outcome) = starter.poll_outcome() {
+                break outcome.result;
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
         };
