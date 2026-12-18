@@ -22,10 +22,12 @@ use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 
 use crate::win::wide;
 
-/// API client id to register as (accepted range 3..=11). Each id joins NVIDIA's message bus
-/// under one fixed address, and only one process can hold it: 5 (`ShadowPlayApi_OSCUI`) is the
-/// running Overlay's. 6 is `ShadowPlayApi_TestingTool`, which nothing else uses.
-pub const DEFAULT_CLIENT_ID: i32 = 6;
+/// API client id to register as (accepted range 3..=11). Ids 3..=9 join NVIDIA's message bus
+/// under one fixed address each, which only one process can hold (5, `ShadowPlayApi_OSCUI`,
+/// belongs to the running Overlay). Ids 10 and 11 get a per-process address
+/// (`ShadowPlayApi_OverlaySDK#<pid>` for 11), so any number of processes can connect at once,
+/// e.g. the tray app and the live check.
+pub const DEFAULT_CLIENT_ID: i32 = 11;
 const API_VERSION: u32 = 0x10008;
 /// Instant Replay capture session.
 const SESSION_TYPE_INSTANT_REPLAY: u32 = 1;
@@ -214,7 +216,13 @@ fn check(call: &'static str, hresult: i32) -> Result<(), ApiError> {
     }
 }
 
+/// Overrides the DLL path; point it at a missing file to try out the hotkey fallback.
+pub const DLL_OVERRIDE_VAR: &str = "REPLAY_GUARD_NVSPAPI";
+
 fn client_dll_path() -> PathBuf {
+    if let Some(path) = std::env::var_os(DLL_OVERRIDE_VAR) {
+        return path.into();
+    }
     let program_files = std::env::var_os("ProgramFiles").unwrap_or_else(|| r"C:\Program Files".into());
     PathBuf::from(program_files).join(r"NVIDIA Corporation\NVIDIA App\ShadowPlay\nvspapi64.dll")
 }

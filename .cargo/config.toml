@@ -1,0 +1,3 @@
+[alias]
+# Live check of the NVIDIA API route against the running NVIDIA App (not part of `cargo test`).
+nvidia-check = "test --test nvidia_api -- --ignored --nocapture"
