@@ -56,6 +56,29 @@ impl Guard {
         };
     }
 
+    /// Reconciles with NVIDIA's saved Instant Replay switch, which also covers what the log
+    /// never mentions (the service restores the switch silently when it starts). The log stays
+    /// the only source of *why* it is off, so an agreeing switch keeps the logged reason, and a
+    /// disagreeing one yields `On` or an off with unknown reason: never a reason to restore.
+    /// Returns the new state if it changed.
+    pub fn sync_switch(&mut self, switch_on: bool, now: Instant) -> Option<ReplayState> {
+        let agrees = match self.state {
+            Some(ReplayState::On) => switch_on,
+            Some(ReplayState::Off(_)) => !switch_on,
+            None => false,
+        };
+        if agrees {
+            return None;
+        }
+        let state = if switch_on {
+            ReplayState::On
+        } else {
+            ReplayState::Off(OffReason::Unknown)
+        };
+        self.observe(state, now);
+        Some(state)
+    }
+
     pub fn window_changed(&mut self, now: Instant) {
         if self.is_waiting_to_restore() {
             self.window_changed_at = Some(now);
@@ -241,6 +264,49 @@ mod tests {
         assert_eq!(guard.retry_now(t0), Action::Nothing);
         guard.observe(USER_OFF, t0);
         assert_eq!(guard.retry_now(t0), Action::TurnOn);
+    }
+
+    #[test]
+    fn switch_settles_an_unknown_state() {
+        let t0 = Instant::now();
+        let mut guard = Guard::default();
+        assert_eq!(guard.sync_switch(true, t0), Some(ReplayState::On));
+        assert_eq!(guard.status(), Status::On);
+
+        let mut guard = Guard::default();
+        assert_eq!(guard.sync_switch(false, t0), Some(ReplayState::Off(OffReason::Unknown)));
+        assert!(attempts(&mut guard, t0, 0, 300).is_empty(), "an unexplained off is left alone");
+    }
+
+    #[test]
+    fn agreeing_switch_keeps_the_logged_reason() {
+        let t0 = Instant::now();
+        let mut guard = Guard::default();
+        guard.observe(AUTO_OFF, t0);
+        assert_eq!(guard.sync_switch(false, t0 + secs(1)), None);
+        assert_eq!(guard.status(), Status::WaitingToRestore);
+        assert_eq!(attempts(&mut guard, t0, 0, 60), [60], "restore timing is not reset");
+
+        let mut guard = Guard::default();
+        guard.observe(ReplayState::On, t0);
+        assert_eq!(guard.sync_switch(true, t0), None);
+    }
+
+    #[test]
+    fn disagreeing_switch_wins_without_inventing_a_reason() {
+        let t0 = Instant::now();
+        let mut guard = Guard::default();
+        guard.observe(ReplayState::On, t0);
+        assert_eq!(guard.sync_switch(false, t0), Some(ReplayState::Off(OffReason::Unknown)));
+        assert!(attempts(&mut guard, t0, 0, 300).is_empty());
+
+        // The switch saw the restore before its log line arrived: that confirms it.
+        let mut guard = Guard::default();
+        guard.observe(AUTO_OFF, t0);
+        guard.window_changed(t0);
+        assert_eq!(attempts(&mut guard, t0, 0, 3), [3]);
+        assert_eq!(guard.sync_switch(true, t0 + secs(4)), Some(ReplayState::On));
+        assert!(attempts(&mut guard, t0, 4, 300).is_empty());
     }
 
     #[test]

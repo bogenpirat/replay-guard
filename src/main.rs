@@ -11,7 +11,7 @@ use replay_guard::log_parse::{LogParser, ReplayState};
 use replay_guard::log_tail::LogFollower;
 use replay_guard::replay_starter::{ApiCall, ApiOutcome, ReplayStarter};
 use replay_guard::tray::{Command, Tray, TrayState};
-use replay_guard::{applog, autostart, hotkey, win, window_watch};
+use replay_guard::{applog, autostart, hotkey, replay_switch, win, window_watch};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetMessageW, MSG, PostQuitMessage, SetTimer, TranslateMessage, WM_TIMER,
 };
@@ -92,6 +92,7 @@ impl App {
             }
             Err(e) => app.consume_log_lines(Err(e)),
         }
+        app.sync_replay_switch(Instant::now());
         applog::write(format!("initial status: {:?}", app.guard.status()));
         app.refresh_tray();
         Ok(app)
@@ -101,6 +102,7 @@ impl App {
         let now = Instant::now();
         let lines = self.follower.poll();
         self.consume_log_lines(lines);
+        self.sync_replay_switch(now);
         if window_watch::take_changed() {
             self.guard.window_changed(now);
         }
@@ -135,6 +137,17 @@ impl App {
                 self.log_error_reported = true;
             }
             Err(_) => {}
+        }
+    }
+
+    /// Follows NVIDIA's saved Instant Replay switch, which changes without a log line when
+    /// the NVIDIA service starts (e.g. after a reboot).
+    fn sync_replay_switch(&mut self, now: Instant) {
+        let Some(switch_on) = replay_switch::is_on() else {
+            return;
+        };
+        if let Some(state) = self.guard.sync_switch(switch_on, now) {
+            applog::write(format!("NVIDIA's saved switch says {state:?}"));
         }
     }
 

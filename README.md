@@ -25,7 +25,7 @@ such as a banking site or DRM video, and never switches it back on. replay-guard
 NVIDIA turns Instant Replay off  →  you leave the page  →  replay-guard turns it back on
 ```
 
-- **Watches** NVIDIA's capture log, so it knows the moment recording stops and why.
+- **Watches** NVIDIA's capture log, so it knows the moment recording stops and why, and reads the Instant Replay switch NVIDIA saves in the registry, so it also knows the state after a reboot.
 - **Only undoes NVIDIA's shutdown.** If you turn Instant Replay off yourself, it stays off.
 - **Waits until you leave the page**: it retries when you switch windows or the tab title changes, and once a minute as a fallback.
 - **Uses NVIDIA's own API**, the call the NVIDIA Overlay makes, so no keys are pressed. If the API ever fails, it falls back to your Instant Replay hotkey.

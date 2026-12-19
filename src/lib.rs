@@ -9,6 +9,7 @@ pub mod icon;
 pub mod log_parse;
 pub mod log_tail;
 pub mod replay_starter;
+pub mod replay_switch;
 pub mod shadowplay;
 pub mod tray;
 pub mod win;

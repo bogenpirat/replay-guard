@@ -11,9 +11,8 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     SendInput,
 };
 
+use crate::replay_switch::NVSPCAPS_KEY;
 use crate::win::read_hkcu_u32;
-
-const SHADOWPLAY_KEY: &str = r"Software\NVIDIA Corporation\Global\ShadowPlay\NVSPCAPS";
 
 /// Alt+Shift+F10, NVIDIA's default, used when the registry cannot be read.
 pub const DEFAULT_TOGGLE: [u16; 3] = [0x12, 0x10, 0x79];
@@ -24,13 +23,13 @@ pub fn toggle_keys() -> Vec<u16> {
 }
 
 fn read_toggle_keys() -> Option<Vec<u16>> {
-    let count = read_hkcu_u32(SHADOWPLAY_KEY, "IRToggleHKeyCount")?;
+    let count = read_hkcu_u32(NVSPCAPS_KEY, "IRToggleHKeyCount")?;
     if count == 0 || count > 8 {
         return None;
     }
     (0..count)
         .map(|i| {
-            let vk = read_hkcu_u32(SHADOWPLAY_KEY, &format!("IRToggleHKey{i}"))?;
+            let vk = read_hkcu_u32(NVSPCAPS_KEY, &format!("IRToggleHKey{i}"))?;
             u16::try_from(vk).ok().filter(|&vk| vk != 0)
         })
         .collect()

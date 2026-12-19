@@ -1,5 +1,5 @@
 //! Probe for the direct ShadowPlay API:
-//! `api_probe <connect|session|start|stop|worker-start> [client id]`.
+//! `api_probe <connect|session|capturing|start|stop|worker-start> [client id]`.
 //! `worker-start` goes through the same worker thread the tray app uses.
 
 use replay_guard::replay_starter::{ApiCall, ReplayStarter};
@@ -29,6 +29,7 @@ fn main() {
         "start" => api.start_instant_replay(),
         "stop" => api.stop_instant_replay(),
         "session" => api.instant_replay_session().map(|h| println!("session {h:#x}")),
+        "capturing" => api.is_instant_replay_capturing().map(|on| println!("capturing: {on}")),
         _ => Ok(()),
     };
     println!("{action}: {result:?}");

@@ -34,9 +34,15 @@ const SESSION_TYPE_INSTANT_REPLAY: u32 = 1;
 /// Controller the Overlay uses for Instant Replay (logged by NVIDIA as `OSCUI`).
 const CONTROLLER_OVERLAY: u32 = 3;
 
-/// vtable slots of the `CShadowPlayApi` interface.
+/// vtable slots of the `CShadowPlayApi` interface (thunks in `nvspapi64.dll`'s vtable at
+/// `.rdata` 0x180284938; 13 is GetCaptureSessionSettings, 16 SetCaptureSessionParam).
 const SLOT_CREATE_CAPTURE_SESSION: usize = 10;
 const SLOT_CAPTURE_SESSION_CONTROL: usize = 14;
+const SLOT_GET_CAPTURE_SESSION_PARAM: usize = 15;
+/// `GetCaptureSessionParam` command answered by the service's `CCaptureControl::GetCaptureState`.
+const PARAM_CAPTURE_STATE: u32 = 12;
+/// The client DLL copies back up to this many bytes of reply data, whatever size we asked for.
+const MAX_PARAM_DATA: usize = 0x514;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u32)]
@@ -99,9 +105,44 @@ struct CaptureSessionControlArgs {
     data: *const c_void,
 }
 
+#[repr(C)]
+struct CaptureSessionParamArgs {
+    header: u32,
+    reserved: u32,
+    session: u64,
+    command: u32,
+    data_size: u32,
+    data: *mut c_void,
+}
+
+/// Reply to [`PARAM_CAPTURE_STATE`] for the Instant Replay session (`_nvspcaps64.dll`,
+/// `CCaptureSession::GetCaptureState`). `instant_replay` is non-zero while the switch is on
+/// *and* capture runs: the pair the service logs as `IR(..)` and `DVR(..)` in `EvaluateDVRStop`.
+#[repr(C)]
+#[derive(Debug, Default, Clone, Copy)]
+struct CaptureState {
+    header: u32,
+    /// Session field 0x26e0; not needed here.
+    _session_active: u32,
+    instant_replay: u32,
+    _other_session_type: u32,
+    _highlights: u32,
+    _reserved: [u32; 2],
+}
+
+/// [`CaptureState`] plus room for the longest reply the client DLL could copy back.
+#[repr(C)]
+struct CaptureStateBuffer {
+    state: CaptureState,
+    _slack: [u8; MAX_PARAM_DATA - size_of::<CaptureState>()],
+}
+
 const _: () = assert!(size_of::<CreateInterfaceArgs>() == 0x18);
 const _: () = assert!(size_of::<CreateCaptureSessionArgs>() == 0x20);
 const _: () = assert!(size_of::<CaptureSessionControlArgs>() == 0x38);
+const _: () = assert!(size_of::<CaptureSessionParamArgs>() == 0x20);
+const _: () = assert!(size_of::<CaptureState>() == 0x1c);
+const _: () = assert!(size_of::<CaptureStateBuffer>() == MAX_PARAM_DATA);
 
 const fn header<T>(version: u32) -> u32 {
     (version << 16) | size_of::<T>() as u32
@@ -177,7 +218,37 @@ impl ShadowPlayApi {
         check("CaptureSessionControl", hresult)
     }
 
-    /// Returns the Instant Replay session handle; the service hands out the same one to every caller.
+    /// Whether Instant Replay is actually capturing right now, asked from the service. Read-only.
+    ///
+    /// This is not the Instant Replay switch the Overlay shows (see [`crate::replay_switch`]):
+    /// with the switch on, the service still only captures once its own conditions are met,
+    /// and after a reboot it can sit with the switch on and nothing captured.
+    pub fn is_instant_replay_capturing(&self) -> Result<bool, ApiError> {
+        let session = self.instant_replay_session()?;
+        let mut buffer = CaptureStateBuffer {
+            state: CaptureState {
+                header: header::<CaptureState>(1),
+                ..CaptureState::default()
+            },
+            _slack: [0; MAX_PARAM_DATA - size_of::<CaptureState>()],
+        };
+        let mut args = CaptureSessionParamArgs {
+            header: header::<CaptureSessionParamArgs>(1),
+            reserved: 0,
+            session,
+            command: PARAM_CAPTURE_STATE,
+            data_size: size_of::<CaptureState>() as u32,
+            data: (&raw mut buffer).cast(),
+        };
+        // SAFETY: slot and argument layout match the interface (see module docs); the data
+        // buffer is as large as anything the DLL copies back.
+        let hresult = unsafe { self.call(SLOT_GET_CAPTURE_SESSION_PARAM, &mut args) };
+        check("GetCaptureSessionParam", hresult)?;
+        Ok(buffer.state.instant_replay != 0)
+    }
+
+    /// Returns the Instant Replay session handle; the service hands out the same one to every
+    /// caller (it returns the Overlay's existing session and registers nothing for us).
     pub fn instant_replay_session(&self) -> Result<u64, ApiError> {
         let mut args = CreateCaptureSessionArgs {
             header: header::<CreateCaptureSessionArgs>(1),
