@@ -57,7 +57,11 @@ pub fn write_hkcu_string(subkey: &str, value: &str, data: &str) -> std::io::Resu
 pub fn delete_hkcu_value(subkey: &str, value: &str) -> std::io::Result<()> {
     // SAFETY: both strings are NUL-terminated and live for the call.
     let status = unsafe {
-        RegDeleteKeyValueW(HKEY_CURRENT_USER, wide(subkey).as_ptr(), wide(value).as_ptr())
+        RegDeleteKeyValueW(
+            HKEY_CURRENT_USER,
+            wide(subkey).as_ptr(),
+            wide(value).as_ptr(),
+        )
     };
     const ERROR_FILE_NOT_FOUND: u32 = 2;
     if status == ERROR_FILE_NOT_FOUND {

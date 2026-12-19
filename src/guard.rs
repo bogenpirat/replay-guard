@@ -1,6 +1,6 @@
 //! Decides when to turn Instant Replay back on. Pure: time is passed in.
 //!
-//! Attempts only happen while the last known state is "off" (the hotkey fallback is a
+//! Attempts only happen while the last known state is "off" (the shortcut they press is a
 //! toggle, so acting on an unknown or "on" state could switch recording off). Automatic
 //! attempts additionally require that NVIDIA itself switched recording off for
 //! protected content; a user's own "off" is left alone.
@@ -126,7 +126,9 @@ impl Guard {
             return Action::Nothing;
         }
         let gap_ok = self.last_attempt.is_none_or(|t| now >= t + MIN_ATTEMPT_GAP);
-        let window_settled = self.window_changed_at.is_some_and(|t| now >= t + SETTLE_DELAY);
+        let window_settled = self
+            .window_changed_at
+            .is_some_and(|t| now >= t + SETTLE_DELAY);
         let fallback_due = self
             .last_attempt
             .max(self.off_since)
@@ -175,7 +177,12 @@ mod tests {
     #[test]
     fn never_attempts_when_state_is_unknown_on_or_user_off() {
         let t0 = Instant::now();
-        for state in [None, Some(ReplayState::On), Some(USER_OFF), Some(ReplayState::Off(OffReason::Unknown))] {
+        for state in [
+            None,
+            Some(ReplayState::On),
+            Some(USER_OFF),
+            Some(ReplayState::Off(OffReason::Unknown)),
+        ] {
             let mut guard = Guard::default();
             if let Some(state) = state {
                 guard.observe(state, t0);
@@ -252,7 +259,11 @@ mod tests {
         assert!(attempts(&mut guard, t0, 0, 300).is_empty());
         assert_eq!(guard.status(), Status::Paused);
         assert_eq!(guard.retry_now(t0 + secs(301)), Action::TurnOn);
-        assert_eq!(guard.retry_now(t0 + secs(302)), Action::Nothing, "still awaiting confirmation");
+        assert_eq!(
+            guard.retry_now(t0 + secs(302)),
+            Action::Nothing,
+            "still awaiting confirmation"
+        );
     }
 
     #[test]
@@ -274,8 +285,14 @@ mod tests {
         assert_eq!(guard.status(), Status::On);
 
         let mut guard = Guard::default();
-        assert_eq!(guard.sync_switch(false, t0), Some(ReplayState::Off(OffReason::Unknown)));
-        assert!(attempts(&mut guard, t0, 0, 300).is_empty(), "an unexplained off is left alone");
+        assert_eq!(
+            guard.sync_switch(false, t0),
+            Some(ReplayState::Off(OffReason::Unknown))
+        );
+        assert!(
+            attempts(&mut guard, t0, 0, 300).is_empty(),
+            "an unexplained off is left alone"
+        );
     }
 
     #[test]
@@ -285,7 +302,11 @@ mod tests {
         guard.observe(AUTO_OFF, t0);
         assert_eq!(guard.sync_switch(false, t0 + secs(1)), None);
         assert_eq!(guard.status(), Status::WaitingToRestore);
-        assert_eq!(attempts(&mut guard, t0, 0, 60), [60], "restore timing is not reset");
+        assert_eq!(
+            attempts(&mut guard, t0, 0, 60),
+            [60],
+            "restore timing is not reset"
+        );
 
         let mut guard = Guard::default();
         guard.observe(ReplayState::On, t0);
@@ -297,7 +318,10 @@ mod tests {
         let t0 = Instant::now();
         let mut guard = Guard::default();
         guard.observe(ReplayState::On, t0);
-        assert_eq!(guard.sync_switch(false, t0), Some(ReplayState::Off(OffReason::Unknown)));
+        assert_eq!(
+            guard.sync_switch(false, t0),
+            Some(ReplayState::Off(OffReason::Unknown))
+        );
         assert!(attempts(&mut guard, t0, 0, 300).is_empty());
 
         // The switch saw the restore before its log line arrived: that confirms it.

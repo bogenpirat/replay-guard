@@ -28,7 +28,7 @@ NVIDIA turns Instant Replay off  →  you leave the page  →  replay-guard turn
 - **Watches** NVIDIA's capture log, so it knows the moment recording stops and why, and reads the Instant Replay switch NVIDIA saves in the registry, so it also knows the state after a reboot.
 - **Only undoes NVIDIA's shutdown.** If you turn Instant Replay off yourself, it stays off.
 - **Waits until you leave the page**: it retries when you switch windows or the tab title changes, and once a minute as a fallback.
-- **Uses NVIDIA's own API**, the call the NVIDIA Overlay makes, so no keys are pressed. If the API ever fails, it falls back to your Instant Replay hotkey.
+- **Presses your Instant Replay shortcut** (Alt+Shift+F10 by default), as set in the NVIDIA App, so the NVIDIA Overlay switches recording on itself and its other shortcuts, like saving a replay, keep working. The window in front sees the keypress too.
 
 ## Tray
 
@@ -39,8 +39,8 @@ NVIDIA turns Instant Replay off  →  you leave the page  →  replay-guard turn
 | <img src="docs/icons/off.png" width="24" alt="grey, hollow"> | Turned off by you; left alone |
 | <img src="docs/icons/paused.png" width="24" alt="grey, paused"> | Paused |
 | <img src="docs/icons/unknown.png" width="24" alt="grey, small dot"> | State not known yet |
-| <img src="docs/icons/on-fallback.png" width="24" alt="yellow badge"> | **Yellow badge:** NVIDIA's API is unavailable, so restores press the hotkey instead |
 
+The menu shows which shortcut restores press, or warns if the NVIDIA App has none set.<br>
 Right-click for **Turn on now** · **Pause** · **Start with Windows** · **Open log folder** · **Quit**.
 
 ## Install
@@ -54,18 +54,7 @@ Or build it yourself:
 cargo build --release
 ```
 
-## Is the API route working?
-
-```sh
-cargo nvidia-check
-```
-
-This checks your machine step by step: it loads NVIDIA's DLL, reaches the ShadowPlay service, starts Instant Replay and confirms NVIDIA logged it. It reports which step broke, if any. It isn't part of `cargo test`, and it leaves Instant Replay off if you had turned it off.
-
 ## Notes
 
-- The NVIDIA API is undocumented; its layouts are written down in [`src/shadowplay.rs`](src/shadowplay.rs).
-  An NVIDIA App update may break it, in which case the hotkey fallback takes over and the tray shows the yellow badge.
-- To try the fallback, start the app with `REPLAY_GUARD_NVSPAPI` set to a path that doesn't exist.
 - Logs are kept in `%LOCALAPPDATA%\replay-guard`.
 - Not affiliated with or endorsed by NVIDIA.

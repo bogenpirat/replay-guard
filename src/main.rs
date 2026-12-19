@@ -5,13 +5,12 @@
 
 use std::time::Instant;
 
-use replay_guard::api_health::{ApiHealth, HealthTracker};
 use replay_guard::guard::{Action, Guard};
+use replay_guard::hotkey::Shortcut;
 use replay_guard::log_parse::{LogParser, ReplayState};
 use replay_guard::log_tail::LogFollower;
-use replay_guard::replay_starter::{ApiCall, ApiOutcome, ReplayStarter};
 use replay_guard::tray::{Command, Tray, TrayState};
-use replay_guard::{applog, autostart, hotkey, replay_switch, win, window_watch};
+use replay_guard::{applog, autostart, replay_switch, win, window_watch};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetMessageW, MSG, PostQuitMessage, SetTimer, TranslateMessage, WM_TIMER,
 };
@@ -28,7 +27,10 @@ fn main() {
         Ok(app) => app,
         Err(e) => {
             applog::write(format!("startup failed: {e}"));
-            win::warn_dialog("replay-guard", &format!("replay-guard could not start:\n{e}"));
+            win::warn_dialog(
+                "replay-guard",
+                &format!("replay-guard could not start:\n{e}"),
+            );
             return;
         }
     };
@@ -64,10 +66,6 @@ struct App {
     parser: LogParser,
     guard: Guard,
     tray: Tray,
-    starter: ReplayStarter,
-    api_health: HealthTracker,
-    /// Why the in-flight API request was made, for the log.
-    pending_reason: &'static str,
     log_error_reported: bool,
 }
 
@@ -78,9 +76,6 @@ impl App {
             parser: LogParser::default(),
             guard: Guard::default(),
             tray: Tray::new(autostart::is_enabled())?,
-            starter: ReplayStarter::spawn(),
-            api_health: HealthTracker::default(),
-            pending_reason: "",
             log_error_reported: false,
         };
         match app.follower.read_history() {
@@ -106,13 +101,9 @@ impl App {
         if window_watch::take_changed() {
             self.guard.window_changed(now);
         }
-        if let Some(outcome) = self.starter.poll_outcome() {
-            self.handle_api_outcome(outcome);
-        }
         if self.guard.tick(now) == Action::TurnOn {
             self.turn_on("automatic");
         }
-        self.probe_api_if_due(now);
         self.refresh_tray();
     }
 
@@ -151,50 +142,18 @@ impl App {
         }
     }
 
-    /// Starts Instant Replay through NVIDIA's API on the worker thread.
-    fn turn_on(&mut self, why: &'static str) {
-        if self.starter.request(ApiCall::Start) {
-            self.pending_reason = why;
-            applog::write(format!("{why} attempt: starting Instant Replay via the NVIDIA API"));
-        } else {
-            applog::write(format!("{why} attempt skipped: previous API call still running"));
-        }
-    }
-
-    /// Checks the API while it is safe to (Instant Replay on), at startup and while broken.
-    fn probe_api_if_due(&mut self, now: Instant) {
-        let replay_is_on = self.guard.state() == Some(ReplayState::On);
-        if !self.starter.is_busy() && self.api_health.take_probe_slot(now, replay_is_on) {
-            self.starter.request(ApiCall::Probe);
-        }
-    }
-
-    fn handle_api_outcome(&mut self, outcome: ApiOutcome) {
-        if let Some(health) = self.api_health.record(outcome.result.is_ok()) {
-            applog::write(match health {
-                ApiHealth::Working => "NVIDIA API works".to_owned(),
-                _ => format!("NVIDIA API unavailable, restores will press the hotkey ({:?} failed)", outcome.call),
-            });
-        }
-        if let (ApiCall::Start, Err(e)) = (outcome.call, &outcome.result) {
-            let why = self.pending_reason;
-            applog::write(format!("{why} attempt: NVIDIA API failed ({e})"));
-            self.press_hotkey_fallback(why);
-        } else if let (ApiCall::Probe, Err(e)) = (outcome.call, &outcome.result) {
-            applog::write(format!("API probe failed: {e}"));
-        }
-    }
-
-    /// Last resort when the API fails. The hotkey is a toggle, so only while still off.
-    fn press_hotkey_fallback(&mut self, why: &str) {
-        if !matches!(self.guard.state(), Some(ReplayState::Off(_))) {
-            applog::write(format!("{why} attempt: no hotkey fallback, state is {:?}", self.guard.state()));
+    /// Presses NVIDIA's Instant Replay shortcut. It is a toggle: the guard only asks for this
+    /// while Instant Replay is known to be off.
+    fn turn_on(&mut self, why: &str) {
+        let Some(shortcut) = Shortcut::from_nvidia_config() else {
+            applog::write(format!(
+                "{why} attempt skipped: no Instant Replay shortcut set in the NVIDIA App"
+            ));
             return;
-        }
-        let keys = hotkey::toggle_keys();
-        match hotkey::press_chord(&keys) {
-            Ok(()) => applog::write(format!("{why} attempt: pressed hotkey {keys:02X?} instead")),
-            Err(e) => applog::write(format!("{why} attempt: hotkey fallback failed: {e}")),
+        };
+        match shortcut.press() {
+            Ok(()) => applog::write(format!("{why} attempt: pressed {shortcut}")),
+            Err(e) => applog::write(format!("{why} attempt: pressing {shortcut} failed: {e}")),
         }
     }
 
@@ -217,7 +176,9 @@ impl App {
                     }
                 }
                 Command::OpenLogFolder => {
-                    let _ = std::process::Command::new("explorer").arg(applog::dir()).spawn();
+                    let _ = std::process::Command::new("explorer")
+                        .arg(applog::dir())
+                        .spawn();
                 }
                 // SAFETY: posts WM_QUIT to this thread's queue, ending the message loop.
                 Command::Quit => unsafe { PostQuitMessage(0) },
@@ -229,8 +190,8 @@ impl App {
     fn refresh_tray(&mut self) {
         self.tray.show(TrayState {
             status: self.guard.status(),
-            api: self.api_health.health(),
             replay_is_off: matches!(self.guard.state(), Some(ReplayState::Off(_))),
+            shortcut: Shortcut::from_nvidia_config(),
         });
     }
 }

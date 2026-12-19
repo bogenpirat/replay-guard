@@ -7,16 +7,14 @@
 use std::path::{Path, PathBuf};
 
 use replay_guard::guard::Status;
-use replay_guard::icon::{IconSpec, render};
+use replay_guard::icon::render;
 
-const VARIANTS: [(&str, Status, bool); 7] = [
-    ("on", Status::On, false),
-    ("waiting", Status::WaitingToRestore, false),
-    ("off", Status::OffByUser, false),
-    ("paused", Status::Paused, false),
-    ("unknown", Status::Unknown, false),
-    ("on-fallback", Status::On, true),
-    ("waiting-fallback", Status::WaitingToRestore, true),
+const VARIANTS: [(&str, Status); 5] = [
+    ("on", Status::On),
+    ("waiting", Status::WaitingToRestore),
+    ("off", Status::OffByUser),
+    ("paused", Status::Paused),
+    ("unknown", Status::Unknown),
 ];
 const PREVIEW_SIZES: [u32; 3] = [16, 24, 32];
 const BACKGROUNDS: [[u8; 3]; 2] = [[0x20, 0x20, 0x20], [0xf3, 0xf3, 0xf3]];
@@ -26,11 +24,15 @@ const CELL: u32 = 32 * ZOOM + 12;
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let preview = args.iter().any(|a| a == "--preview");
-    let out = PathBuf::from(args.iter().find(|a| *a != "--preview").map_or("docs/icons", String::as_str));
+    let out = PathBuf::from(
+        args.iter()
+            .find(|a| *a != "--preview")
+            .map_or("docs/icons", String::as_str),
+    );
     std::fs::create_dir_all(&out).expect("create output dir");
-    for (name, status, hotkey_fallback) in VARIANTS {
+    for (name, status) in VARIANTS {
         let size = 64;
-        let rgba = render(IconSpec { status, hotkey_fallback }, size);
+        let rgba = render(status, size);
         write_png(&out.join(format!("{name}.png")), size, size, &rgba);
     }
     if preview {
@@ -43,10 +45,10 @@ fn write_preview(path: &Path) {
     let columns = (PREVIEW_SIZES.len() * BACKGROUNDS.len()) as u32;
     let (width, height) = (columns * CELL, VARIANTS.len() as u32 * CELL);
     let mut sheet = vec![255u8; (width * height * 4) as usize];
-    for (row, (_, status, hotkey_fallback)) in VARIANTS.into_iter().enumerate() {
+    for (row, (_, status)) in VARIANTS.into_iter().enumerate() {
         for (b, background) in BACKGROUNDS.iter().enumerate() {
             for (s, &size) in PREVIEW_SIZES.iter().enumerate() {
-                let icon = render(IconSpec { status, hotkey_fallback }, size);
+                let icon = render(status, size);
                 let column = (b * PREVIEW_SIZES.len() + s) as u32;
                 let (x0, y0) = (column * CELL, row as u32 * CELL);
                 for y in 0..CELL {
@@ -121,7 +123,11 @@ fn crc32(data: &[u8]) -> u32 {
     for &byte in data {
         crc ^= u32::from(byte);
         for _ in 0..8 {
-            crc = if crc & 1 == 1 { (crc >> 1) ^ 0xedb8_8320 } else { crc >> 1 };
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xedb8_8320
+            } else {
+                crc >> 1
+            };
         }
     }
     !crc

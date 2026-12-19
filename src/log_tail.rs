@@ -30,7 +30,8 @@ impl LogFollower {
 
     /// `%ProgramData%\NVIDIA Corporation\ShadowPlay`, where the NVIDIA App writes the log.
     pub fn default_dir() -> PathBuf {
-        let program_data = std::env::var_os("ProgramData").unwrap_or_else(|| r"C:\ProgramData".into());
+        let program_data =
+            std::env::var_os("ProgramData").unwrap_or_else(|| r"C:\ProgramData".into());
         Path::new(&program_data).join(r"NVIDIA Corporation\ShadowPlay")
     }
 
@@ -74,7 +75,10 @@ impl LogFollower {
         let keep_from = if file_ended {
             self.partial.len()
         } else {
-            self.partial.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1)
+            self.partial
+                .iter()
+                .rposition(|&b| b == b'\n')
+                .map_or(0, |i| i + 1)
         };
         let rest = self.partial.split_off(keep_from);
         let done = std::mem::replace(&mut self.partial, rest);
@@ -107,14 +111,19 @@ mod tests {
 
     impl TempDir {
         fn new(name: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!("replay-guard-test-{name}-{}", std::process::id()));
+            let dir = std::env::temp_dir()
+                .join(format!("replay-guard-test-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).unwrap();
             Self(dir)
         }
 
         fn append(&self, file: &str, text: &str) {
-            let mut f = OpenOptions::new().create(true).append(true).open(self.0.join(file)).unwrap();
+            let mut f = OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(self.0.join(file))
+                .unwrap();
             f.write_all(text.as_bytes()).unwrap();
         }
 
@@ -136,7 +145,10 @@ mod tests {
         dir.append(ROTATED_NAME, "old 1\nold 2\n");
         dir.append(LOG_NAME, "new 1\n");
         let mut follower = LogFollower::new(&dir.0);
-        assert_eq!(follower.read_history().unwrap(), ["old 1", "old 2", "new 1"]);
+        assert_eq!(
+            follower.read_history().unwrap(),
+            ["old 1", "old 2", "new 1"]
+        );
         assert!(follower.poll().unwrap().is_empty());
     }
 
@@ -179,7 +191,10 @@ mod tests {
         dir.append(LOG_NAME, "unread before rotation\n");
         dir.rotate();
         dir.append(LOG_NAME, "after\n");
-        assert_eq!(follower.poll().unwrap(), ["unread before rotation", "after"]);
+        assert_eq!(
+            follower.poll().unwrap(),
+            ["unread before rotation", "after"]
+        );
         dir.append(LOG_NAME, "next\n");
         assert_eq!(follower.poll().unwrap(), ["next"]);
     }
